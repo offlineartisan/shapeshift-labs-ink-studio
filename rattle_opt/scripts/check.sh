@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-RATTLE_DSP="${RATTLE_DSP:-/home/offlineartisan/rattle}"
+RATTLE_DSP="${RATTLE_DSP:-${RATTLE_DSP:-$HOME/rattle}}"
 export RATTLE_BAZEL_DISK_CACHE="${RATTLE_BAZEL_DISK_CACHE:-$HOME/.cache/rattle-bazel-disk-cache}"
 
 cd "$ROOT"
@@ -15,10 +15,10 @@ if grep -rnE '^\s*(axiom|postulate)\b|proved\s*=\s*False|unproved' base/ opt/ sr
 fi
 
 echo "=== 2. Rattle proofs & unit tests (base + opt) ==="
-bazel test --disk_cache="$RATTLE_BAZEL_DISK_CACHE" --jobs=2 --nocache_test_results //base:all //opt:all
+bazel test --override_module=rattle="${RATTLE_DSP:-$HOME/rattle}/rattle" --override_module=rattle_dsp_proofs="${RATTLE_DSP:-$HOME/rattle}/proofs" --disk_cache="$RATTLE_BAZEL_DISK_CACHE" --jobs=2 --nocache_test_results //base:all //opt:all
 
 echo "=== 3. C ABI bridge shared library ==="
-bazel build --disk_cache="$RATTLE_BAZEL_DISK_CACHE" --jobs=2 \
+bazel build --override_module=rattle="${RATTLE_DSP:-$HOME/rattle}/rattle" --override_module=rattle_dsp_proofs="${RATTLE_DSP:-$HOME/rattle}/proofs" --disk_cache="$RATTLE_BAZEL_DISK_CACHE" --jobs=2 \
   //:shapeshift_labs_ink_studio_bridge //:libshapeshift_labs_ink_studio_rattle.so
 
 echo "=== 4. Duplicate check against dsp_core ==="
