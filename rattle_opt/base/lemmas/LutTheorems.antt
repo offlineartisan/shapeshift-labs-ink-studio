@@ -1,0 +1,291 @@
+-- SPDX-License-Identifier: MIT
+-- Exact algebraic & indexing theorems for 3D RGB LUT tetrahedral & trilinear interpolation (0 axioms).
+-- Reuses `GridIndex.idx2d_lt`, `ZRing.nat_inj`, and `CrossfadeAlgebra`.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.dsp_core.specs.Lemmas.Canon use add-canon-l, add-canon-r, mul-canon-l, mul-canon-r
+from Rattle.dsp_core.specs.Lemmas.CrossfadeAlgebra use
+    crossfade_convex_lower_q, crossfade_convex_upper_q
+from Rattle.dsp_core.specs.Lemmas.GridIndex use idx2d_lt
+from Rattle.dsp_core.specs.Lemmas.ZRing use nat_inj
+from Rattle.shapeshift_labs_ink_studio_base.specs use
+    lerp64, lut3d_idx, lut3d_linear_idx, one64, tet_eval_cube_q, tet_eval_f64, tet_eval_q,
+    tet_select_branch6, tet_select_sort, trilinear_eval_q
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleIeee.Arithmetic use add, mul, sub
+from RattleIeee.Float use Float, binary64, canonicalize
+from reals.Rational.Rat use nat, ℚ, 𝟘, 𝟙, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌, ◌≤◌ as ◌≤ℚ◌
+from reals.Rational.RatLaws use nat-add, nat-mul
+from std.Bool use Bool, cond, false, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- 1. Red-fastest stride index equals linearized row-major index.
+pub lut3d_idx_eq_linear :
+    (size r g b c : ℕ) → lut3d_idx size r g b c ≡ lut3d_linear_idx size r g b c
+unfolding lut3d_idx lut3d_linear_idx
+lut3d_idx_eq_linear size r g b c =
+    let h_lhs =
+        nat-add (r * 3 + g * (size * 3) + b * (size * (size * 3))) c
+        ∙ ap (λ u. u +ℚ nat c)
+            (nat-add (r * 3 + g * (size * 3)) (b * (size * (size * 3)))
+             ∙ (λ i.
+                 (nat-add (r * 3) (g * (size * 3))
+                  ∙ (λ j.
+                      nat-mul r 3 j
+                      +ℚ (nat-mul g (size * 3) ∙ ap (λ u. nat g *ℚ u) (nat-mul size 3)) j)) i
+                 +ℚ (nat-mul b (size * (size * 3))
+                     ∙ ap (λ u. nat b *ℚ u)
+                         (nat-mul size (size * 3)
+                          ∙ ap (λ u. nat size *ℚ u) (nat-mul size 3))) i)) in
+    let h_rhs =
+        nat-add (((b * size + g) * size + r) * 3) c
+        ∙ ap (λ u. u +ℚ nat c)
+            (nat-mul ((b * size + g) * size + r) 3
+             ∙ ap (λ u. u *ℚ nat 3)
+                 (nat-add ((b * size + g) * size) r
+                  ∙ ap (λ u. u +ℚ nat r)
+                      (nat-mul (b * size + g) size
+                       ∙ ap (λ u. u *ℚ nat size)
+                           (nat-add (b * size) g
+                            ∙ ap (λ u. u +ℚ nat g) (nat-mul b size))))) in
+    let h_q : nat (r * 3 + g * (size * 3) + b * (size * (size * 3)) + c)
+              ≡ nat (((b * size + g) * size + r) * 3 + c) =
+        lin (h_lhs & h_rhs) (reify atom) unfold follows in tt in
+    nat_inj _ _ h_q
+
+-- 2. Red-fastest 3D RGB index bound (reuses `GridIndex.idx2d_lt`).
+pub lut3d_idx_lt :
+    (size r g b c : ℕ) → r < size → g < size → b < size → c < 3
+    → lut3d_idx size r g b c < size * size * size * 3
+lut3d_idx_lt size r g b c hr hg hb hc =
+    let hbg : b * size + g < size * size = idx2d_lt g b size size hg hb in
+    let hbgr : (b * size + g) * size + r < (size * size) * size =
+        idx2d_lt r (b * size + g) size (size * size) hr hbg in
+    let hlin : lut3d_linear_idx size r g b c < ((size * size) * size) * 3 =
+        idx2d_lt c ((b * size + g) * size + r) 3 ((size * size) * size) hc hbgr in
+    let heq = lut3d_idx_eq_linear size r g b c in
+    omega (heq, hlin)
+
+-- 3. Tetrahedral weights sum to 1 (partition of unity).
+pub tet_partition_of_unity_q : (u v w : ℚ) → (𝟙 -ℚ u) +ℚ (u -ℚ v) +ℚ (v -ℚ w) +ℚ w ≡ 𝟙
+tet_partition_of_unity_q u v w = ring (reify atom) unfold alike in tt
+
+-- 4. Tetrahedral convexity bounds (no undershoot/overshoot inside unit simplex 0 <= w <= v <= u <= 1).
+pub tet_convex_lower_q :
+    (lo u v w c0 c1 c2 c3 : ℚ)
+    → 𝟘 ≤ℚ w → w ≤ℚ v → v ≤ℚ u → u ≤ℚ 𝟙
+    → lo ≤ℚ c0 → lo ≤ℚ c1 → lo ≤ℚ c2 → lo ≤ℚ c3
+    → lo ≤ℚ tet_eval_q u v w c0 c1 c2 c3
+unfolding tet_eval_q
+tet_convex_lower_q lo u v w c0 c1 c2 c3 hw0 hwv hvu hu1 h0 h1 h2 h3 =
+    let w0 : 𝟘 ≤ℚ 𝟙 -ℚ u = lin hu1 (reify atom) unfold follows in tt in
+    let w1 : 𝟘 ≤ℚ u -ℚ v = lin hvu (reify atom) unfold follows in tt in
+    let w2 : 𝟘 ≤ℚ v -ℚ w = lin hwv (reify atom) unfold follows in tt in
+    let d0 : 𝟘 ≤ℚ c0 -ℚ lo = lin h0 (reify atom) unfold follows in tt in
+    let d1 : 𝟘 ≤ℚ c1 -ℚ lo = lin h1 (reify atom) unfold follows in tt in
+    let d2 : 𝟘 ≤ℚ c2 -ℚ lo = lin h2 (reify atom) unfold follows in tt in
+    let d3 : 𝟘 ≤ℚ c3 -ℚ lo = lin h3 (reify atom) unfold follows in tt in
+    lin (w0 ✕ d0 & w1 ✕ d1 & w2 ✕ d2 & hw0 ✕ d3) (reify atom) unfold follows in tt
+
+pub tet_convex_upper_q :
+    (hi u v w c0 c1 c2 c3 : ℚ)
+    → 𝟘 ≤ℚ w → w ≤ℚ v → v ≤ℚ u → u ≤ℚ 𝟙
+    → c0 ≤ℚ hi → c1 ≤ℚ hi → c2 ≤ℚ hi → c3 ≤ℚ hi
+    → tet_eval_q u v w c0 c1 c2 c3 ≤ℚ hi
+unfolding tet_eval_q
+tet_convex_upper_q hi u v w c0 c1 c2 c3 hw0 hwv hvu hu1 h0 h1 h2 h3 =
+    let w0 : 𝟘 ≤ℚ 𝟙 -ℚ u = lin hu1 (reify atom) unfold follows in tt in
+    let w1 : 𝟘 ≤ℚ u -ℚ v = lin hvu (reify atom) unfold follows in tt in
+    let w2 : 𝟘 ≤ℚ v -ℚ w = lin hwv (reify atom) unfold follows in tt in
+    let d0 : 𝟘 ≤ℚ hi -ℚ c0 = lin h0 (reify atom) unfold follows in tt in
+    let d1 : 𝟘 ≤ℚ hi -ℚ c1 = lin h1 (reify atom) unfold follows in tt in
+    let d2 : 𝟘 ≤ℚ hi -ℚ c2 = lin h2 (reify atom) unfold follows in tt in
+    let d3 : 𝟘 ≤ℚ hi -ℚ c3 = lin h3 (reify atom) unfold follows in tt in
+    lin (w0 ✕ d0 & w1 ✕ d1 & w2 ✕ d2 & hw0 ✕ d3) (reify atom) unfold follows in tt
+
+-- 5. Direct 6-branch tetrahedral selector equals 3-step sorting network
+--    for ANY type A and ANY asymmetric comparator `ltb` (covers both ℚ and IEEE-754 floats).
+pub tet_branch6_eq_sort {ℓ} :
+    {A : Type ℓ} (ltb : A → A → Bool)
+    → ((a b : A) → ltb a b ≡ true → ltb b a ≡ false)
+    → (fx fy fz : A)
+    → tet_select_branch6 ltb fx fy fz ≡ tet_select_sort ltb fx fy fz
+tet_branch6_eq_sort ltb asymm fx fy fz = go (ltb fx fy) (ltb fx fz) (ltb fy fz) refl refl refl
+  where
+    go : (bxy bxz byz : Bool)
+         → ltb fx fy ≡ bxy → ltb fx fz ≡ bxz → ltb fy fz ≡ byz
+         → tet_select_branch6 ltb fx fy fz ≡ tet_select_sort ltb fx fy fz
+    go true true true exy exz eyz =
+        simp (exy, exz, eyz)
+    go true true false exy exz eyz =
+        simp (exy, exz, eyz)
+    go true false byz exy exz eyz =
+        let eyx : ltb fy fx ≡ false = asymm fx fy exy in
+        simp (exy, exz, eyx)
+    go false true true exy exz eyz =
+        simp (exy, exz, eyz)
+    go false false true exy exz eyz =
+        simp (exy, exz, eyz)
+    go false bxz false exy exz eyz =
+        simp (exy, exz, eyz)
+
+-- 6. Exact affine reproduction across ALL 6 tetrahedra for ANY boolean comparator.
+pub tet_affine_exact_q :
+    (ltb : ℚ → ℚ → Bool) (fx fy fz a0 ar ag ab : ℚ)
+    → tet_eval_cube_q (tet_select_branch6 ltb fx fy fz)
+        a0
+        (a0 +ℚ ar)
+        (a0 +ℚ ag)
+        (a0 +ℚ ar +ℚ ag)
+        (a0 +ℚ ab)
+        (a0 +ℚ ar +ℚ ab)
+        (a0 +ℚ ag +ℚ ab)
+        (a0 +ℚ ar +ℚ ag +ℚ ab)
+      ≡ a0 +ℚ ar *ℚ fx +ℚ ag *ℚ fy +ℚ ab *ℚ fz
+tet_affine_exact_q ltb fx fy fz a0 ar ag ab =
+    go (ltb fx fy) (ltb fx fz) (ltb fy fz) refl refl refl
+  where
+    go : (bxy bxz byz : Bool)
+         → ltb fx fy ≡ bxy → ltb fx fz ≡ bxz → ltb fy fz ≡ byz
+         → tet_eval_cube_q (tet_select_branch6 ltb fx fy fz)
+             a0
+             (a0 +ℚ ar)
+             (a0 +ℚ ag)
+             (a0 +ℚ ar +ℚ ag)
+             (a0 +ℚ ab)
+             (a0 +ℚ ar +ℚ ab)
+             (a0 +ℚ ag +ℚ ab)
+             (a0 +ℚ ar +ℚ ag +ℚ ab)
+           ≡ a0 +ℚ ar *ℚ fx +ℚ ag *ℚ fy +ℚ ab *ℚ fz
+    go true true true exy exz eyz =
+        simp (exy, exz, eyz) (ring (reify atom) unfold alike in tt)
+    go true true false exy exz eyz =
+        simp (exy, exz, eyz) (ring (reify atom) unfold alike in tt)
+    go true false byz exy exz eyz =
+        simp (exy, exz) (ring (reify atom) unfold alike in tt)
+    go false true true exy exz eyz =
+        simp (exy, exz, eyz) (ring (reify atom) unfold alike in tt)
+    go false false true exy exz eyz =
+        simp (exy, exz, eyz) (ring (reify atom) unfold alike in tt)
+    go false bxz false exy exz eyz =
+        simp (exy, eyz) (ring (reify atom) unfold alike in tt)
+
+-- 7. Trilinear convexity bounds (directly reusing `CrossfadeAlgebra`).
+pub trilinear_convex_lower_q :
+    (lo fx fy fz c000 c100 c010 c110 c001 c101 c011 c111 : ℚ)
+    → 𝟘 ≤ℚ fx → fx ≤ℚ 𝟙 → 𝟘 ≤ℚ fy → fy ≤ℚ 𝟙 → 𝟘 ≤ℚ fz → fz ≤ℚ 𝟙
+    → lo ≤ℚ c000 → lo ≤ℚ c100 → lo ≤ℚ c010 → lo ≤ℚ c110
+    → lo ≤ℚ c001 → lo ≤ℚ c101 → lo ≤ℚ c011 → lo ≤ℚ c111
+    → lo ≤ℚ trilinear_eval_q fx fy fz c000 c100 c010 c110 c001 c101 c011 c111
+trilinear_convex_lower_q lo fx fy fz c000 c100 c010 c110 c001 c101 c011 c111
+    hx0 hx1 hy0 hy1 hz0 hz1 h000 h100 h010 h110 h001 h101 h011 h111 =
+    let lo0 = crossfade_convex_lower_q lo _ _ fx hx0 hx1 h000 h100 in
+    let lo1 = crossfade_convex_lower_q lo _ _ fx hx0 hx1 h010 h110 in
+    let hi0 = crossfade_convex_lower_q lo _ _ fx hx0 hx1 h001 h101 in
+    let hi1 = crossfade_convex_lower_q lo _ _ fx hx0 hx1 h011 h111 in
+    let lof = crossfade_convex_lower_q lo _ _ fy hy0 hy1 lo0 lo1 in
+    let hif = crossfade_convex_lower_q lo _ _ fy hy0 hy1 hi0 hi1 in
+    crossfade_convex_lower_q lo _ _ fz hz0 hz1 lof hif
+
+pub trilinear_convex_upper_q :
+    (hi fx fy fz c000 c100 c010 c110 c001 c101 c011 c111 : ℚ)
+    → 𝟘 ≤ℚ fx → fx ≤ℚ 𝟙 → 𝟘 ≤ℚ fy → fy ≤ℚ 𝟙 → 𝟘 ≤ℚ fz → fz ≤ℚ 𝟙
+    → c000 ≤ℚ hi → c100 ≤ℚ hi → c010 ≤ℚ hi → c110 ≤ℚ hi
+    → c001 ≤ℚ hi → c101 ≤ℚ hi → c011 ≤ℚ hi → c111 ≤ℚ hi
+    → trilinear_eval_q fx fy fz c000 c100 c010 c110 c001 c101 c011 c111 ≤ℚ hi
+trilinear_convex_upper_q hi fx fy fz c000 c100 c010 c110 c001 c101 c011 c111
+    hx0 hx1 hy0 hy1 hz0 hz1 h000 h100 h010 h110 h001 h101 h011 h111 =
+    let lo0 = crossfade_convex_upper_q hi _ _ fx hx0 hx1 h000 h100 in
+    let lo1 = crossfade_convex_upper_q hi _ _ fx hx0 hx1 h010 h110 in
+    let hi0 = crossfade_convex_upper_q hi _ _ fx hx0 hx1 h001 h101 in
+    let hi1 = crossfade_convex_upper_q hi _ _ fx hx0 hx1 h011 h111 in
+    let lof = crossfade_convex_upper_q hi _ _ fy hy0 hy1 lo0 lo1 in
+    let hif = crossfade_convex_upper_q hi _ _ fy hy0 hy1 hi0 hi1 in
+    crossfade_convex_upper_q hi _ _ fz hz0 hz1 lof hif
+
+-- 8. Exact corner index bound: for any (dr, dg, db) in {0,1}^3 and c < 3,
+--    lut3d_idx size r g b 0 + dr*3 + dg*(size*3) + db*(size*(size*3)) + c < size^3 * 3.
+pub lut3d_corner_lt :
+    (size r g b dr dg db c : ℕ)
+    → r + 1 < size → g + 1 < size → b + 1 < size
+    → dr ≤ 1 → dg ≤ 1 → db ≤ 1 → c < 3
+    → (r * 3 + g * (size * 3) + b * (size * (size * 3)))
+      + (dr * 3 + dg * (size * 3) + db * (size * (size * 3)) + c)
+      < size * size * size * 3
+lut3d_corner_lt size r g b dr dg db c hr hg hb hdr hdg hdb hc =
+    let h_bound = lut3d_idx_lt size (r + dr) (g + dg) (b + db) c omega omega omega hc in
+    let h_eq :
+        lut3d_idx size (r + dr) (g + dg) (b + db) c
+        ≡ (r * 3 + g * (size * 3) + b * (size * (size * 3)))
+          + (dr * 3 + dg * (size * 3) + db * (size * (size * 3)) + c) =
+        grind only (lut3d_idx) in
+    omega (h_eq, h_bound)
+
+-- 9. IEEE-754 binary64 canonicalization congruence for lerp64 and tet_eval_f64.
+pub mul_canon_l_eq :
+    (a a' b : Float) → canonicalize a ≡ canonicalize a'
+    → mul binary64 a b ≡ mul binary64 a' b
+mul_canon_l_eq a a' b ha =
+    sym (mul-canon-l binary64 a b) ∙ ap (λ x. mul binary64 x b) ha ∙ mul-canon-l binary64 a' b
+
+pub mul_canon_r_eq :
+    (a b b' : Float) → canonicalize b ≡ canonicalize b'
+    → mul binary64 a b ≡ mul binary64 a b'
+mul_canon_r_eq a b b' hb =
+    sym (mul-canon-r binary64 a b) ∙ ap (λ x. mul binary64 a x) hb ∙ mul-canon-r binary64 a b'
+
+pub lerp64_canon :
+    (a b a' b' t : Float)
+    → canonicalize a ≡ canonicalize a'
+    → canonicalize b ≡ canonicalize b'
+    → canonicalize (lerp64 a b t) ≡ canonicalize (lerp64 a' b' t)
+lerp64_canon a b a' b' t ha hb =
+    let p1 = mul_canon_l_eq a a' (sub binary64 one64 t) ha in
+    let p2 = mul_canon_l_eq b b' t hb in
+    ap canonicalize (ap (λ x. add binary64 x (mul binary64 b t)) p1 ∙ ap (λ y. add binary64 (mul binary64 a' (sub binary64 one64 t)) y) p2)
+
+pub tet_eval_f64_canon :
+    (u v w c0 c1 c2 c3 c0' c1' c2' c3' : Float)
+    → canonicalize c0 ≡ canonicalize c0'
+    → canonicalize c1 ≡ canonicalize c1'
+    → canonicalize c2 ≡ canonicalize c2'
+    → canonicalize c3 ≡ canonicalize c3'
+    → canonicalize (tet_eval_f64 u v w c0 c1 c2 c3)
+      ≡ canonicalize (tet_eval_f64 u v w c0' c1' c2' c3')
+tet_eval_f64_canon u v w c0 c1 c2 c3 c0' c1' c2' c3' h0 h1 h2 h3 =
+    let p0 = mul_canon_r_eq (sub binary64 one64 u) c0 c0' h0 in
+    let p1 = mul_canon_r_eq (sub binary64 u v) c1 c1' h1 in
+    let p2 = mul_canon_r_eq (sub binary64 v w) c2 c2' h2 in
+    let p3 = mul_canon_r_eq w c3 c3' h3 in
+    ap canonicalize (λ i. add binary64 (add binary64 (add binary64 (p0 i) (p1 i)) (p2 i)) (p3 i))
+
+-- 10. Stride & bound helpers shared between `base` and `opt`.
+pub sb_eq : (size sg sb : ℕ) → sg ≡ size * 3 → sb ≡ size * sg → sb ≡ size * (size * 3)
+sb_eq size sg sb hsg hsb = hsb ∙ ap (λ x. size * x) hsg
+
+pub start_eq :
+    (r g b size sg sb start : ℕ)
+    → sg ≡ size * 3 → sb ≡ size * sg
+    → start ≡ ((r * 3) + (g * sg)) + (b * sb)
+    → start ≡ r * 3 + g * (size * 3) + b * (size * (size * 3))
+start_eq r g b size sg sb start hsg hsb hst =
+    let hsb' = sb_eq size sg sb hsg hsb in
+    hst ∙ (λ i. ((r * 3) + (g * hsg i)) + (b * hsb' i))
+
+pub lut_bound_000 :
+    (size r g b len : ℕ) → r + 1 < size → g + 1 < size → b + 1 < size → len ≡ size * size * size * 3
+    → r * 3 + g * (size * 3) + b * (size * (size * 3)) < len
+lut_bound_000 size r g b len hr hg hb hlen =
+    let h = lut3d_idx_lt size r g b 0 omega omega omega omega in
+    omega (h, hlen)
+
+pub lut_bound_any :
+    (size r g b dr dg db c len : ℕ)
+    → r + 1 < size → g + 1 < size → b + 1 < size
+    → dr ≤ 1 → dg ≤ 1 → db ≤ 1 → c < 3
+    → len ≡ size * size * size * 3
+    → (r * 3 + g * (size * 3) + b * (size * (size * 3)))
+      + (dr * 3 + dg * (size * 3) + db * (size * (size * 3)) + c) < len
+lut_bound_any size r g b dr dg db c len hr hg hb hdr hdg hdb hc hlen =
+    let h = lut3d_corner_lt size r g b dr dg db c hr hg hb hdr hdg hdb hc in
+    omega (h, hlen)

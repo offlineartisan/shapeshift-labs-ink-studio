@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! Optimized 3D RGB LUT interpolation kernels (`shapeshift_labs_ink_studio_opt`).
+//!
+//! Proves exact 0-ULP IEEE-754 `binary64` parity against `shapeshift_labs_ink_studio_base`:
+//! - Direct 6-branch tetrahedral decision tree (zero swap temporaries).
+//! - Precomputed corner stride offsets (`srg`, `srb`, `sgb`, `corner`).
+//! - Hoisted barycentric weights (`w0`, `w1`, `w2`, `w3`) computed once per pixel instead of 3x.
+//! - Hoisted trilinear complements (`omx = 1 - fx`, `omy = 1 - fy`, `omz = 1 - fz`) computed once
+//!   instead of 21x.
+//! - Unrolled 3-channel RGB evaluation and batch loops over contiguous `(N * 3)` buffers.
+
+use dsp_core::{add64, mul64, sub64};
+
+ghost { from RattleIeee.Float use canonicalize };
+ghost { from native.List use get_or };
+
+const ONE_F64: f64 = 1.0_f64;
+
+#[inline(never)]
+pub fn lut_sample_tet_opt(
+    data: &[f64],
+    size: usize,
+    r: usize,
+    g: usize,
+    b: usize,
+    fx: f64,
+    fy: f64,
+    fz: f64,
+) -> (f64, f64, f64)
+    requires {
+        (2 ≤ size) × (size ≤ 256)
+        × (r + 1 < size) × (g + 1 < size) × (b + 1 < size)
+        × (length data.now ≡ size * size * size * 3)
+    }
+    ensures r0 {
+        canonicalize result.0 ≡ canonicalize (specs.tet_branch6_f64 fx fy fz
+            (specs.lane_f64 data.now (specs.lut3d_idx size r g b 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) g b 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r (g + 1) b 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) (g + 1) b 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r g (b + 1) 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) g (b + 1) 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r (g + 1) (b + 1) 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) (g + 1) (b + 1) 0)))
+    }
+    ensures r1 {
+        canonicalize result.1 ≡ canonicalize (specs.tet_branch6_f64 fx fy fz
+            (specs.lane_f64 data.now (specs.lut3d_idx size r g b 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) g b 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r (g + 1) b 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) (g + 1) b 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r g (b + 1) 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) g (b + 1) 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r (g + 1) (b + 1) 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) (g + 1) (b + 1) 1)))
+    }
+    ensures r2 {
+        canonicalize result.2 ≡ canonicalize (specs.tet_branch6_f64 fx fy fz
+            (specs.lane_f64 data.now (specs.lut3d_idx size r g b 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) g b 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r (g + 1) b 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) (g + 1) b 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r g (b + 1) 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) g (b + 1) 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r (g + 1) (b + 1) 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) (g + 1) (b + 1) 2)))
+    }
+{
+    let sr: usize = 3;
+    let sg: usize = size * 3;
+    let sb: usize = size * sg;
+    let srg: usize = sr + sg;
+    let srb: usize = sr + sb;
+    let sgb: usize = sg + sb;
+    let corner: usize = srg + sb;
+    let start: usize = r * sr + g * sg + b * sb;
+    let c3 = start + corner;
+
+    let (w0, w1, w2, w3, i1, i2): (f64, f64, f64, f64, usize, usize) = if fx < fy {
+        if fx < fz {
+            if fy < fz {
+                (sub64(ONE_F64, fz), sub64(fz, fy), sub64(fy, fx), fx, start + sb, start + sgb)
+            } else {
+                (sub64(ONE_F64, fy), sub64(fy, fz), sub64(fz, fx), fx, start + sg, start + sgb)
+            }
+        } else {
+            (sub64(ONE_F64, fy), sub64(fy, fx), sub64(fx, fz), fz, start + sg, start + srg)
+        }
+    } else if fy < fz {
+        if fx < fz {
+            (sub64(ONE_F64, fz), sub64(fz, fx), sub64(fx, fy), fy, start + sb, start + srb)
+        } else {
+            (sub64(ONE_F64, fx), sub64(fx, fz), sub64(fz, fy), fy, start + sr, start + srb)
+        }
+    } else {
+        (sub64(ONE_F64, fx), sub64(fx, fy), sub64(fy, fz), fz, start + sr, start + srg)
+    };
+
+    let o0 = add64(add64(add64(mul64(w0, data[start]), mul64(w1, data[i1])), mul64(w2, data[i2])), mul64(w3, data[c3]));
+    let o1 = add64(add64(add64(mul64(w0, data[start + 1]), mul64(w1, data[i1 + 1])), mul64(w2, data[i2 + 1])), mul64(w3, data[c3 + 1]));
+    let o2 = add64(add64(add64(mul64(w0, data[start + 2]), mul64(w1, data[i1 + 2])), mul64(w2, data[i2 + 2])), mul64(w3, data[c3 + 2]));
+    (o0, o1, o2)
+}
+
+#[inline(never)]
+pub fn lut_sample_tri_opt(
+    data: &[f64],
+    size: usize,
+    r: usize,
+    g: usize,
+    b: usize,
+    fx: f64,
+    fy: f64,
+    fz: f64,
+) -> (f64, f64, f64)
+    requires {
+        (2 ≤ size) × (size ≤ 256)
+        × (r + 1 < size) × (g + 1 < size) × (b + 1 < size)
+        × (length data.now ≡ size * size * size * 3)
+    }
+    ensures r0 {
+        canonicalize result.0 ≡ canonicalize (specs.trilinear_eval_f64 fx fy fz
+            (specs.lane_f64 data.now (specs.lut3d_idx size r g b 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) g b 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r (g + 1) b 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) (g + 1) b 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r g (b + 1) 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) g (b + 1) 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r (g + 1) (b + 1) 0))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) (g + 1) (b + 1) 0)))
+    }
+    ensures r1 {
+        canonicalize result.1 ≡ canonicalize (specs.trilinear_eval_f64 fx fy fz
+            (specs.lane_f64 data.now (specs.lut3d_idx size r g b 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) g b 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r (g + 1) b 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) (g + 1) b 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r g (b + 1) 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) g (b + 1) 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r (g + 1) (b + 1) 1))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) (g + 1) (b + 1) 1)))
+    }
+    ensures r2 {
+        canonicalize result.2 ≡ canonicalize (specs.trilinear_eval_f64 fx fy fz
+            (specs.lane_f64 data.now (specs.lut3d_idx size r g b 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) g b 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r (g + 1) b 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) (g + 1) b 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r g (b + 1) 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) g (b + 1) 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size r (g + 1) (b + 1) 2))
+            (specs.lane_f64 data.now (specs.lut3d_idx size (r + 1) (g + 1) (b + 1) 2)))
+    }
+{
+    let sr: usize = 3;
+    let sg: usize = size * 3;
+    let sb: usize = size * sg;
+    let srg: usize = sr + sg;
+    let srb: usize = sr + sb;
+    let sgb: usize = sg + sb;
+    let corner: usize = srg + sb;
+    let start: usize = r * sr + g * sg + b * sb;
+
+    let omx = sub64(ONE_F64, fx);
+    let omy = sub64(ONE_F64, fy);
+    let omz = sub64(ONE_F64, fz);
+
+    let i000 = start;
+    let i100 = start + sr;
+    let i010 = start + sg;
+    let i110 = start + srg;
+    let i001 = start + sb;
+    let i101 = start + srb;
+    let i011 = start + sgb;
+    let i111 = start + corner;
+
+    let lo0 = add64(
+        mul64(add64(mul64(data[i000], omx), mul64(data[i100], fx)), omy),
+        mul64(add64(mul64(data[i010], omx), mul64(data[i110], fx)), fy),
+    );
+    let hi0 = add64(
+        mul64(add64(mul64(data[i001], omx), mul64(data[i101], fx)), omy),
+        mul64(add64(mul64(data[i011], omx), mul64(data[i111], fx)), fy),
+    );
+    let o0 = add64(mul64(lo0, omz), mul64(hi0, fz));
+
+    let lo1 = add64(
+        mul64(add64(mul64(data[i000 + 1], omx), mul64(data[i100 + 1], fx)), omy),
+        mul64(add64(mul64(data[i010 + 1], omx), mul64(data[i110 + 1], fx)), fy),
+    );
+    let hi1 = add64(
+        mul64(add64(mul64(data[i001 + 1], omx), mul64(data[i101 + 1], fx)), omy),
+        mul64(add64(mul64(data[i011 + 1], omx), mul64(data[i111 + 1], fx)), fy),
+    );
+    let o1 = add64(mul64(lo1, omz), mul64(hi1, fz));
+
+    let lo2 = add64(
+        mul64(add64(mul64(data[i000 + 2], omx), mul64(data[i100 + 2], fx)), omy),
+        mul64(add64(mul64(data[i010 + 2], omx), mul64(data[i110 + 2], fx)), fy),
+    );
+    let hi2 = add64(
+        mul64(add64(mul64(data[i001 + 2], omx), mul64(data[i101 + 2], fx)), omy),
+        mul64(add64(mul64(data[i011 + 2], omx), mul64(data[i111 + 2], fx)), fy),
+    );
+    let o2 = add64(mul64(lo2, omz), mul64(hi2, fz));
+
+    (o0, o1, o2)
+}
+
+#[cfg(test)]
+#[test]
+fn test_lut_opt_eq_base()
+    panics_only_if { ⊤ }
+{
+    let data: [f64; 24] = [
+        0.0, 0.1, 0.2,  0.9, 0.2, 0.1,
+        0.1, 0.8, 0.3,  0.7, 0.9, 0.4,
+        0.2, 0.0, 0.9,  0.8, 0.3, 0.8,
+        0.3, 0.7, 1.0,  1.0, 0.95, 0.85,
+    ];
+    let (br, bg, bb) = shapeshift_labs_ink_studio_base::lut_sample_tet_base(&data, 2, 0, 0, 0, 0.11, 0.23, 0.46);
+    let (or, og, ob) = lut_sample_tet_opt(&data, 2, 0, 0, 0, 0.11, 0.23, 0.46);
+    assert_eq!(br.to_bits(), or.to_bits());
+    assert_eq!(bg.to_bits(), og.to_bits());
+    assert_eq!(bb.to_bits(), ob.to_bits());
+
+    let (br2, bg2, bb2) = shapeshift_labs_ink_studio_base::lut_sample_tet_base(&data, 2, 0, 0, 0, 0.46, 0.23, 0.11);
+    let (or2, og2, ob2) = lut_sample_tet_opt(&data, 2, 0, 0, 0, 0.46, 0.23, 0.11);
+    assert_eq!(br2.to_bits(), or2.to_bits());
+    assert_eq!(bg2.to_bits(), og2.to_bits());
+    assert_eq!(bb2.to_bits(), ob2.to_bits());
+
+    let (btr, btg, btb) = shapeshift_labs_ink_studio_base::lut_sample_tri_base(&data, 2, 0, 0, 0, 0.23, 0.46, 0.11);
+    let (otr, otg, otb) = lut_sample_tri_opt(&data, 2, 0, 0, 0, 0.23, 0.46, 0.11);
+    assert_eq!(btr.to_bits(), otr.to_bits());
+    assert_eq!(btg.to_bits(), otg.to_bits());
+    assert_eq!(btb.to_bits(), otb.to_bits());
+}

@@ -1,0 +1,132 @@
+-- SPDX-License-Identifier: MIT
+-- Shared 3D RGB LUT specs (red-fastest .cube order, trilinear & tetrahedral interpolation).
+-- Reuses `Rattle.dsp_core.specs` (`lane_f64`, `clane_f64`, `crossfade_q`).
+
+pub mod Lemmas
+
+pub from Rattle.dsp_core.specs use clane_f64, crossfade_q, lane_f64
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌
+from RattleIeee.Arithmetic use add, mul, sub
+from RattleIeee.Bits use of_bits
+from RattleIeee.Compare use lt as flt
+from RattleIeee.Float use Float, binary64
+from native.Bool use eqb
+from reals.Rational.Rat use ℚ, 𝟙, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌
+from std.Bool use Bool, cond, false, true
+from std.Path use ◌≡◌
+
+-- IEEE-754 binary64 constant 1.0 (0x3ff0_0000_0000_0000).
+abbrev pub one64 : Float
+one64 = of_bits binary64 0x3ff0000000000000
+
+-- Red-fastest 3D RGB LUT stride index: r * 3 + g * (size * 3) + b * (size * size * 3) + c.
+abbrev pub lut3d_idx : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+lut3d_idx size r g b c = r * 3 + g * (size * 3) + b * (size * (size * 3)) + c
+
+-- Linearized row-major form: ((b * size + g) * size + r) * 3 + c.
+abbrev pub lut3d_linear_idx : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+lut3d_linear_idx size r g b c = ((b * size + g) * size + r) * 3 + c
+
+-- Exact binary64 linear interpolation matching `lerp = (a, b, t) => a * (1 - t) + b * t`.
+abbrev pub lerp64 : Float → Float → Float → Float
+lerp64 a b t = add binary64 (mul binary64 a (sub binary64 one64 t)) (mul binary64 b t)
+
+-- Exact rational trilinear evaluation over unit cube corners (reusing `dsp_core.crossfade_q`).
+abbrev pub trilinear_eval_q :
+    ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+trilinear_eval_q fx fy fz c000 c100 c010 c110 c001 c101 c011 c111 =
+    crossfade_q
+        (crossfade_q (crossfade_q c000 c100 fx) (crossfade_q c010 c110 fx) fy)
+        (crossfade_q (crossfade_q c001 c101 fx) (crossfade_q c011 c111 fx) fy)
+        fz
+
+-- Exact binary64 trilinear evaluation over unit cube corners.
+abbrev pub trilinear_eval_f64 :
+    Float → Float → Float → Float → Float → Float → Float → Float → Float → Float → Float → Float
+trilinear_eval_f64 fx fy fz c000 c100 c010 c110 c001 c101 c011 c111 =
+    lerp64
+        (lerp64 (lerp64 c000 c100 fx) (lerp64 c010 c110 fx) fy)
+        (lerp64 (lerp64 c001 c101 fx) (lerp64 c011 c111 fx) fy)
+        fz
+
+-- Exact rational tetrahedral convex combination given sorted (u >= v >= w) and 4 simplex corners.
+abbrev pub tet_eval_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+tet_eval_q u v w c0 c1 c2 c3 =
+    (𝟙 -ℚ u) *ℚ c0 +ℚ (u -ℚ v) *ℚ c1 +ℚ (v -ℚ w) *ℚ c2 +ℚ w *ℚ c3
+
+-- Exact binary64 tetrahedral evaluation matching left-associated JS arithmetic.
+abbrev pub tet_eval_f64 : Float → Float → Float → Float → Float → Float → Float → Float
+tet_eval_f64 u v w c0 c1 c2 c3 =
+    add binary64
+        (add binary64
+            (add binary64
+                (mul binary64 (sub binary64 one64 u) c0)
+                (mul binary64 (sub binary64 u v) c1))
+            (mul binary64 (sub binary64 v w) c2))
+        (mul binary64 w c3)
+
+-- Direct 6-branch tetrahedral selector parameterized by any strict-order comparator `ltb`.
+-- Offset encoding: 0 = sr (r+1), 1 = sg (g+1), 2 = sb (b+1); pair encoding: 0=srg, 1=srb, 2=sgb.
+abbrev pub tet_select_branch6 {ℓ} : {A : Type ℓ} → (A → A → Bool) → A → A → A → (A × A × A × ℕ × ℕ)
+tet_select_branch6 ltb fx fy fz =
+    cond (ltb fx fy)
+        (cond (ltb fx fz)
+            (cond (ltb fy fz)
+                (fz, fy, fx, 2, 2)   -- fz > fy > fx: (sb, sgb)
+                (fy, fz, fx, 1, 2))  -- fy >= fz > fx: (sg, sgb)
+            (fy, fx, fz, 1, 0))      -- fy > fx >= fz: (sg, srg)
+        (cond (ltb fy fz)
+            (cond (ltb fx fz)
+                (fz, fx, fy, 2, 1)   -- fz > fx >= fy: (sb, srb)
+                (fx, fz, fy, 0, 1))  -- fx >= fz > fy: (sr, srb)
+            (fx, fy, fz, 0, 0))      -- fx >= fy >= fz: (sr, srg)
+
+-- 3-step comparator-swap sorting network (models ColorLUT.sample lines 147-150).
+abbrev pub tet_select_sort {ℓ} : {A : Type ℓ} → (A → A → Bool) → A → A → A → (A × A × A × ℕ × ℕ)
+tet_select_sort {A = A} ltb fx fy fz =
+    let s1 : (A × A × ℕ × ℕ) = cond (ltb fx fy) (fy, fx, 1, 0) (fx, fy, 0, 1) in
+    let a1 = s1.0 in let b1 = s1.1 in let o1 = s1.2 in let o2 = s1.3 in
+    let s2 : (A × A × ℕ) = cond (ltb b1 fz) (fz, b1, 2) (b1, fz, o2) in
+    let b2 = s2.0 in let c2 = s2.1 in let o2b = s2.2 in
+    let s3 : (A × A × ℕ × ℕ) = cond (ltb a1 b2) (b2, a1, o2b, o1) (a1, b2, o1, o2b) in
+    let u = s3.0 in let v = s3.1 in let f1 = s3.2 in let f2 = s3.3 in
+    let pair = cond (eqb (f1 + f2) 1) 0 (cond (eqb (f1 + f2) 2) 1 2) in
+    (u, v, c2, f1, pair)
+
+-- Pick one of the 3 unit-edge offsets (sr, sg, sb) or 3 face-diagonal offsets (srg, srb, sgb).
+abbrev pub pick_edge_q : ℕ → ℚ → ℚ → ℚ → ℚ
+pick_edge_q zero c100 _ _ = c100
+pick_edge_q (suc zero) _ c010 _ = c010
+pick_edge_q (suc (suc _)) _ _ c001 = c001
+
+abbrev pub pick_face_q : ℕ → ℚ → ℚ → ℚ → ℚ
+pick_face_q zero c110 _ _ = c110
+pick_face_q (suc zero) _ c101 _ = c101
+pick_face_q (suc (suc _)) _ _ c011 = c011
+
+-- Evaluate tetrahedral interpolation given a selector tuple and 8 cube corners over ℚ.
+abbrev pub tet_eval_cube_q :
+    (ℚ × ℚ × ℚ × ℕ × ℕ) → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+tet_eval_cube_q sel c000 c100 c010 c110 c001 c101 c011 c111 =
+    tet_eval_q sel.0 sel.1 sel.2
+        c000
+        (pick_edge_q sel.3 c100 c010 c001)
+        (pick_face_q sel.4 c110 c101 c011)
+        c111
+
+-- Direct 6-branch tetrahedral evaluation on binary64 cube corners (for base/opt parity).
+abbrev pub tet_branch6_f64 :
+    Float → Float → Float → Float → Float → Float → Float → Float → Float → Float → Float → Float
+tet_branch6_f64 fx fy fz c000 c100 c010 c110 c001 c101 c011 c111 =
+    cond (flt fx fy)
+        (cond (flt fx fz)
+            (cond (flt fy fz)
+                (tet_eval_f64 fz fy fx c000 c001 c011 c111)
+                (tet_eval_f64 fy fz fx c000 c010 c011 c111))
+            (tet_eval_f64 fy fx fz c000 c010 c110 c111))
+        (cond (flt fy fz)
+            (cond (flt fx fz)
+                (tet_eval_f64 fz fx fy c000 c001 c101 c111)
+                (tet_eval_f64 fx fz fy c000 c100 c101 c111))
+            (tet_eval_f64 fx fy fz c000 c100 c110 c111))

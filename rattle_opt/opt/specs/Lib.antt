@@ -1,0 +1,6 @@
+-- SPDX-License-Identifier: MIT
+-- Re-export `shapeshift_labs_ink_studio_base` specs so `opt` proves the exact same contract.
+
+pub from Rattle.shapeshift_labs_ink_studio_base.specs use
+    clane_f64, crossfade_q, lane_f64, lerp64, lut3d_idx, lut3d_linear_idx, one64,
+    tet_branch6_f64, tet_eval_f64, tet_eval_q, trilinear_eval_f64, trilinear_eval_q

@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge exporting paired `shapeshift_labs_ink_studio_base` and
+//! `shapeshift_labs_ink_studio_opt` 3D RGB LUT interpolation kernels.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn shapeshift_lut_sample_tet_base(
+    data: &[f64],
+    size: usize,
+    r: usize,
+    g: usize,
+    b: usize,
+    fx: f64,
+    fy: f64,
+    fz: f64,
+    out: &mut [f64],
+)
+    requires {
+        (2 ≤ size) × (size ≤ 256)
+        × (r + 1 < size) × (g + 1 < size) × (b + 1 < size)
+        × (length data.now ≡ size * size * size * 3)
+        × (3 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    let (o0, o1, o2) = shapeshift_labs_ink_studio_base::lut_sample_tet_base(data, size, r, g, b, fx, fy, fz);
+    out[0] = o0;
+    out[1] = o1;
+    out[2] = o2;
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn shapeshift_lut_sample_tet_opt(
+    data: &[f64],
+    size: usize,
+    r: usize,
+    g: usize,
+    b: usize,
+    fx: f64,
+    fy: f64,
+    fz: f64,
+    out: &mut [f64],
+)
+    requires {
+        (2 ≤ size) × (size ≤ 256)
+        × (r + 1 < size) × (g + 1 < size) × (b + 1 < size)
+        × (length data.now ≡ size * size * size * 3)
+        × (3 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    let (o0, o1, o2) = shapeshift_labs_ink_studio_opt::lut_sample_tet_opt(data, size, r, g, b, fx, fy, fz);
+    out[0] = o0;
+    out[1] = o1;
+    out[2] = o2;
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn shapeshift_lut_sample_tri_base(
+    data: &[f64],
+    size: usize,
+    r: usize,
+    g: usize,
+    b: usize,
+    fx: f64,
+    fy: f64,
+    fz: f64,
+    out: &mut [f64],
+)
+    requires {
+        (2 ≤ size) × (size ≤ 256)
+        × (r + 1 < size) × (g + 1 < size) × (b + 1 < size)
+        × (length data.now ≡ size * size * size * 3)
+        × (3 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    let (o0, o1, o2) = shapeshift_labs_ink_studio_base::lut_sample_tri_base(data, size, r, g, b, fx, fy, fz);
+    out[0] = o0;
+    out[1] = o1;
+    out[2] = o2;
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn shapeshift_lut_sample_tri_opt(
+    data: &[f64],
+    size: usize,
+    r: usize,
+    g: usize,
+    b: usize,
+    fx: f64,
+    fy: f64,
+    fz: f64,
+    out: &mut [f64],
+)
+    requires {
+        (2 ≤ size) × (size ≤ 256)
+        × (r + 1 < size) × (g + 1 < size) × (b + 1 < size)
+        × (length data.now ≡ size * size * size * 3)
+        × (3 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    let (o0, o1, o2) = shapeshift_labs_ink_studio_opt::lut_sample_tri_opt(data, size, r, g, b, fx, fy, fz);
+    out[0] = o0;
+    out[1] = o1;
+    out[2] = o2;
+}

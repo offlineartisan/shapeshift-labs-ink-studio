@@ -1,0 +1,243 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from Rattle.dsp_core.specs.Lemmas.Canon use canon
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use elem_lane_f64, elem_lane_f64_rec
+from Rattle.shapeshift_labs_ink_studio_base.crate.needs use
+    lut_sample_tet_base-in_bounds-data-2-goal, lut_sample_tet_base-in_bounds-data-3-goal,
+    lut_sample_tet_base-in_bounds-data-4-goal, lut_sample_tet_base-in_bounds-data-goal,
+    lut_sample_tri_base-in_bounds-data-2-goal, lut_sample_tri_base-in_bounds-data-3-goal,
+    lut_sample_tri_base-in_bounds-data-4-goal, lut_sample_tri_base-in_bounds-data-5-goal,
+    lut_sample_tri_base-in_bounds-data-6-goal, lut_sample_tri_base-in_bounds-data-7-goal,
+    lut_sample_tri_base-in_bounds-data-8-goal, lut_sample_tri_base-in_bounds-data-goal,
+    lut_sample_tri_base-returns-clause-r0-goal, lut_sample_tri_base-returns-clause-r1-goal,
+    lut_sample_tri_base-returns-clause-r2-goal
+from Rattle.shapeshift_labs_ink_studio_base.specs.Lemmas.LutTheorems use
+    lerp64_canon, lut_bound_000, lut_bound_any, sb_eq, start_eq
+from Rattle.shapeshift_labs_ink_studio_base.specs use lane_f64, lut3d_idx
+from native.List use elements, get_elem?-eq-get_or, length, lengths
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic =
+    ( auto, with_elements, with_lists, canon, elements, lengths, elem_lane_f64
+    , get_elem?-eq-get_or )
+
+-- ============================================================================
+-- lut_sample_tet_base bounds
+-- ============================================================================
+
+pub lut_sample_tet_base-in_bounds-data {𝓁} : lut_sample_tet_base-in_bounds-data-goal {𝓁}
+lut_sample_tet_base-in_bounds-data known =
+    let hst = start_eq known.args.r known.args.g known.args.b known.args.size
+        known.sg.result known.sb.result known.start.result known.sg.is known.sb.is known.start.is in
+    let h = lut_bound_000 known.args.size known.args.r known.args.g known.args.b
+        (length known.args.data.now) omega omega omega known.requires.5 in
+    omega (h, hst)
+
+pub lut_sample_tet_base-in_bounds-data-2 {𝓁} : lut_sample_tet_base-in_bounds-data-2-goal {𝓁}
+lut_sample_tet_base-in_bounds-data-2 known =
+    let sz = known.args.size in
+    let r = known.args.r in let g = known.args.g in let b = known.args.b in
+    let len = length known.args.data.now in
+    let hlen = known.requires.5 in
+    let hsg = known.sg.is in
+    let hsb = sb_eq sz known.sg.result known.sb.result hsg known.sb.is in
+    let hst = start_eq r g b sz known.sg.result known.sb.result known.start.result hsg known.sb.is known.start.is in
+    let hb100 = lut_bound_any sz r g b 1 0 0 0 len omega omega omega omega omega omega omega hlen in
+    let hb010 = lut_bound_any sz r g b 0 1 0 0 len omega omega omega omega omega omega omega hlen in
+    let hb001 = lut_bound_any sz r g b 0 0 1 0 len omega omega omega omega omega omega omega hlen in
+    elim known.if-fx-fy.branch [
+      inl w1 ↦ elim w1.if-fx-fz.branch [
+        inl w2 ↦ elim w2.if-fy-fz.branch [
+          inl w3 ↦ omega (hb001, hsb, hst, w1.value-field-3-is, w2.value-field-3-is, w3.value-field-3-is)
+        | inr w3 ↦ omega (hb010, hsg, hst, w1.value-field-3-is, w2.value-field-3-is, w3.value-field-3-is)
+        ]
+      | inr w2 ↦ omega (hb010, hsg, hst, w1.value-field-3-is, w2.value-field-3-is)
+      ]
+    | inr w1 ↦ elim w1.if-fy-fz-else-fx-fy.branch [
+        inl w2 ↦ elim w2.if-fx-fz-then-fy-fz.branch [
+          inl w3 ↦ omega (hb001, hsb, hst, w1.value-field-3-is, w2.value-field-3-is, w3.value-field-3-is)
+        | inr w3 ↦ omega (hb100, hst, w1.value-field-3-is, w2.value-field-3-is, w3.value-field-3-is)
+        ]
+      | inr w2 ↦ omega (hb100, hst, w1.value-field-3-is, w2.value-field-3-is)
+      ]
+    ]
+
+pub lut_sample_tet_base-in_bounds-data-3 {𝓁} : lut_sample_tet_base-in_bounds-data-3-goal {𝓁}
+lut_sample_tet_base-in_bounds-data-3 known =
+    let sz = known.args.size in
+    let r = known.args.r in let g = known.args.g in let b = known.args.b in
+    let len = length known.args.data.now in
+    let hlen = known.requires.5 in
+    let hsg = known.sg.is in
+    let hsb = sb_eq sz known.sg.result known.sb.result hsg known.sb.is in
+    let hst = start_eq r g b sz known.sg.result known.sb.result known.start.result hsg known.sb.is known.start.is in
+    let hb110 = lut_bound_any sz r g b 1 1 0 0 len omega omega omega omega omega omega omega hlen in
+    let hb101 = lut_bound_any sz r g b 1 0 1 0 len omega omega omega omega omega omega omega hlen in
+    let hb011 = lut_bound_any sz r g b 0 1 1 0 len omega omega omega omega omega omega omega hlen in
+    elim known.if-fx-fy.branch [
+      inl w1 ↦ elim w1.if-fx-fz.branch [
+        inl w2 ↦ elim w2.if-fy-fz.branch [
+          inl w3 ↦ omega (hb011, hsg, hsb, hst, w1.value-field-3-is, w1.value-field-4-is, w2.value-field-3-is, w2.value-field-4-is, w3.value-field-3-is, w3.value-field-4-is)
+        | inr w3 ↦ omega (hb011, hsg, hsb, hst, w1.value-field-3-is, w1.value-field-4-is, w2.value-field-3-is, w2.value-field-4-is, w3.value-field-3-is, w3.value-field-4-is)
+        ]
+      | inr w2 ↦ omega (hb110, hsg, hst, w1.value-field-3-is, w1.value-field-4-is, w2.value-field-3-is, w2.value-field-4-is)
+      ]
+    | inr w1 ↦ elim w1.if-fy-fz-else-fx-fy.branch [
+        inl w2 ↦ elim w2.if-fx-fz-then-fy-fz.branch [
+          inl w3 ↦ omega (hb101, hsb, hst, w1.value-field-3-is, w1.value-field-4-is, w2.value-field-3-is, w2.value-field-4-is, w3.value-field-3-is, w3.value-field-4-is)
+        | inr w3 ↦ omega (hb101, hsb, hst, w1.value-field-3-is, w1.value-field-4-is, w2.value-field-3-is, w2.value-field-4-is, w3.value-field-3-is, w3.value-field-4-is)
+        ]
+      | inr w2 ↦ omega (hb110, hsg, hst, w1.value-field-3-is, w1.value-field-4-is, w2.value-field-3-is, w2.value-field-4-is)
+      ]
+    ]
+
+pub lut_sample_tet_base-in_bounds-data-4 {𝓁} : lut_sample_tet_base-in_bounds-data-4-goal {𝓁}
+lut_sample_tet_base-in_bounds-data-4 known =
+    let hsg = known.sg.is in
+    let hsb = sb_eq known.args.size known.sg.result known.sb.result hsg known.sb.is in
+    let hst = start_eq known.args.r known.args.g known.args.b known.args.size
+        known.sg.result known.sb.result known.start.result hsg known.sb.is known.start.is in
+    let h = lut_bound_any known.args.size known.args.r known.args.g known.args.b 1 1 1 0
+        (length known.args.data.now) omega omega omega omega omega omega omega known.requires.5 in
+    omega (h, hsg, hsb, known.corner.is, hst)
+
+-- ============================================================================
+-- lut_sample_tri_base bounds & returns
+-- ============================================================================
+
+pub lut_sample_tri_base-in_bounds-data {𝓁} : lut_sample_tri_base-in_bounds-data-goal {𝓁}
+lut_sample_tri_base-in_bounds-data known =
+    let hst = start_eq known.args.r known.args.g known.args.b known.args.size
+        known.sg.result known.sb.result known.start.result known.sg.is known.sb.is known.start.is in
+    let h = lut_bound_000 known.args.size known.args.r known.args.g known.args.b
+        (length known.args.data.now) omega omega omega known.requires.5 in
+    omega (h, hst)
+
+pub lut_sample_tri_base-in_bounds-data-2 {𝓁} : lut_sample_tri_base-in_bounds-data-2-goal {𝓁}
+lut_sample_tri_base-in_bounds-data-2 known =
+    let hst = start_eq known.args.r known.args.g known.args.b known.args.size
+        known.sg.result known.sb.result known.start.result known.sg.is known.sb.is known.start.is in
+    let h = lut_bound_any known.args.size known.args.r known.args.g known.args.b 1 0 0 0
+        (length known.args.data.now) omega omega omega omega omega omega omega known.requires.5 in
+    omega (h, hst)
+
+pub lut_sample_tri_base-in_bounds-data-3 {𝓁} : lut_sample_tri_base-in_bounds-data-3-goal {𝓁}
+lut_sample_tri_base-in_bounds-data-3 known =
+    let hsg = known.sg.is in
+    let hst = start_eq known.args.r known.args.g known.args.b known.args.size
+        known.sg.result known.sb.result known.start.result hsg known.sb.is known.start.is in
+    let h = lut_bound_any known.args.size known.args.r known.args.g known.args.b 0 1 0 0
+        (length known.args.data.now) omega omega omega omega omega omega omega known.requires.5 in
+    omega (h, hsg, hst)
+
+pub lut_sample_tri_base-in_bounds-data-4 {𝓁} : lut_sample_tri_base-in_bounds-data-4-goal {𝓁}
+lut_sample_tri_base-in_bounds-data-4 known =
+    let hsg = known.sg.is in
+    let hst = start_eq known.args.r known.args.g known.args.b known.args.size
+        known.sg.result known.sb.result known.start.result hsg known.sb.is known.start.is in
+    let h = lut_bound_any known.args.size known.args.r known.args.g known.args.b 1 1 0 0
+        (length known.args.data.now) omega omega omega omega omega omega omega known.requires.5 in
+    omega (h, hsg, hst)
+
+pub lut_sample_tri_base-in_bounds-data-5 {𝓁} : lut_sample_tri_base-in_bounds-data-5-goal {𝓁}
+lut_sample_tri_base-in_bounds-data-5 known =
+    let hsb = sb_eq known.args.size known.sg.result known.sb.result known.sg.is known.sb.is in
+    let hst = start_eq known.args.r known.args.g known.args.b known.args.size
+        known.sg.result known.sb.result known.start.result known.sg.is known.sb.is known.start.is in
+    let h = lut_bound_any known.args.size known.args.r known.args.g known.args.b 0 0 1 0
+        (length known.args.data.now) omega omega omega omega omega omega omega known.requires.5 in
+    omega (h, hsb, hst)
+
+pub lut_sample_tri_base-in_bounds-data-6 {𝓁} : lut_sample_tri_base-in_bounds-data-6-goal {𝓁}
+lut_sample_tri_base-in_bounds-data-6 known =
+    let hsb = sb_eq known.args.size known.sg.result known.sb.result known.sg.is known.sb.is in
+    let hst = start_eq known.args.r known.args.g known.args.b known.args.size
+        known.sg.result known.sb.result known.start.result known.sg.is known.sb.is known.start.is in
+    let h = lut_bound_any known.args.size known.args.r known.args.g known.args.b 1 0 1 0
+        (length known.args.data.now) omega omega omega omega omega omega omega known.requires.5 in
+    omega (h, hsb, hst)
+
+pub lut_sample_tri_base-in_bounds-data-7 {𝓁} : lut_sample_tri_base-in_bounds-data-7-goal {𝓁}
+lut_sample_tri_base-in_bounds-data-7 known =
+    let hsg = known.sg.is in
+    let hsb = sb_eq known.args.size known.sg.result known.sb.result hsg known.sb.is in
+    let hst = start_eq known.args.r known.args.g known.args.b known.args.size
+        known.sg.result known.sb.result known.start.result hsg known.sb.is known.start.is in
+    let h = lut_bound_any known.args.size known.args.r known.args.g known.args.b 0 1 1 0
+        (length known.args.data.now) omega omega omega omega omega omega omega known.requires.5 in
+    omega (h, hsg, hsb, hst)
+
+pub lut_sample_tri_base-in_bounds-data-8 {𝓁} : lut_sample_tri_base-in_bounds-data-8-goal {𝓁}
+lut_sample_tri_base-in_bounds-data-8 known =
+    let hsg = known.sg.is in
+    let hsb = sb_eq known.args.size known.sg.result known.sb.result hsg known.sb.is in
+    let hst = start_eq known.args.r known.args.g known.args.b known.args.size
+        known.sg.result known.sb.result known.start.result hsg known.sb.is known.start.is in
+    let h = lut_bound_any known.args.size known.args.r known.args.g known.args.b 1 1 1 0
+        (length known.args.data.now) omega omega omega omega omega omega omega known.requires.5 in
+    omega (h, hsg, hsb, known.corner.is, hst)
+
+pub lut_sample_tri_base-returns-clause-r0 {𝓁} : lut_sample_tri_base-returns-clause-r0-goal {𝓁}
+lut_sample_tri_base-returns-clause-r0 known =
+    let e0 = elem_lane_f64_rec known.args.data.now _ _ known.element-data.is in
+    let e1 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-2.is in
+    let e2 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-3.is in
+    let e3 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-4.is in
+    let e4 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-5.is in
+    let e5 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-6.is in
+    let e6 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-7.is in
+    let e7 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-8.is in
+    let l1 = known.lerp_f64.ensures.value in
+    let l2 = known.lerp_f64-2.ensures.value in
+    let l3 = known.lerp_f64-3.ensures.value in
+    let l4 = known.lerp_f64-4.ensures.value in
+    let llo = known.lerp_f64-lo0.ensures.value in
+    let lhi = known.lerp_f64-hi0.ensures.value in
+    let lo = known.lerp_f64-o0.ensures.value in
+    let sg = known.sg.is in let sb = known.sb.is in let cr = known.corner.is in let st = known.start.is in
+    grind only (canon, lerp64_canon, lut3d_idx, e0, e1, e2, e3, e4, e5, e6, e7, l1, l2, l3, l4, llo, lhi, lo, sg, sb, cr, st)
+
+pub lut_sample_tri_base-returns-clause-r1 {𝓁} : lut_sample_tri_base-returns-clause-r1-goal {𝓁}
+lut_sample_tri_base-returns-clause-r1 known =
+    let e0 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-9.is in
+    let e1 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-10.is in
+    let e2 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-11.is in
+    let e3 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-12.is in
+    let e4 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-13.is in
+    let e5 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-14.is in
+    let e6 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-15.is in
+    let e7 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-16.is in
+    let l1 = known.lerp_f64-5.ensures.value in
+    let l2 = known.lerp_f64-6.ensures.value in
+    let l3 = known.lerp_f64-7.ensures.value in
+    let l4 = known.lerp_f64-8.ensures.value in
+    let llo = known.lerp_f64-lo1.ensures.value in
+    let lhi = known.lerp_f64-hi1.ensures.value in
+    let lo = known.lerp_f64-o1.ensures.value in
+    let sg = known.sg.is in let sb = known.sb.is in let cr = known.corner.is in let st = known.start.is in let a1 = known.a1.is in
+    grind only (canon, lerp64_canon, lut3d_idx, e0, e1, e2, e3, e4, e5, e6, e7, l1, l2, l3, l4, llo, lhi, lo, sg, sb, cr, st, a1)
+
+pub lut_sample_tri_base-returns-clause-r2 {𝓁} : lut_sample_tri_base-returns-clause-r2-goal {𝓁}
+lut_sample_tri_base-returns-clause-r2 known =
+    let e0 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-17.is in
+    let e1 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-18.is in
+    let e2 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-19.is in
+    let e3 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-20.is in
+    let e4 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-21.is in
+    let e5 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-22.is in
+    let e6 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-23.is in
+    let e7 = elem_lane_f64_rec known.args.data.now _ _ known.element-data-24.is in
+    let l1 = known.lerp_f64-9.ensures.value in
+    let l2 = known.lerp_f64-10.ensures.value in
+    let l3 = known.lerp_f64-11.ensures.value in
+    let l4 = known.lerp_f64-12.ensures.value in
+    let llo = known.lerp_f64-lo2.ensures.value in
+    let lhi = known.lerp_f64-hi2.ensures.value in
+    let lo = known.lerp_f64-o2.ensures.value in
+    let sg = known.sg.is in let sb = known.sb.is in let cr = known.corner.is in let st = known.start.is in let a2 = known.a2.is in
+    grind only (canon, lerp64_canon, lut3d_idx, e0, e1, e2, e3, e4, e5, e6, e7, l1, l2, l3, l4, llo, lhi, lo, sg, sb, cr, st, a2)
